@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SNIPER V6.2 PESADO</title>
+<style>
+body{margin:0;font-family:Arial,sans-serif;background:#08111f;color:#eef4ff}
+.wrap{max-width:1500px;margin:auto;padding:18px}
+.card{background:#0d1a30;border:1px solid #27425f;border-radius:16px;padding:16px;margin-bottom:16px}
+.hero{display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.stats,.filters,.cards{display:grid;gap:12px}
+.stats{grid-template-columns:repeat(8,1fr)}
+.filters{grid-template-columns:2fr 1fr 1fr 1fr 1fr auto}
+.cards{grid-template-columns:repeat(auto-fit,minmax(390px,1fr))}
+button,input,select{padding:12px;border-radius:10px;border:1px solid #33506f;background:#12253e;color:#eef4ff}
+button{cursor:pointer;font-weight:700}
+.green{background:#34d399;color:#082316}
+.yellow{background:#fbbf24;color:#382100}
+.pill{display:inline-block;margin:4px 4px 0 0;padding:7px 10px;border-radius:10px;background:#102038;border:1px solid #35526f;font-size:12px}
+.small{font-size:13px;color:#9fb2d0}
+.title{font-size:42px;font-weight:900;margin:0 0 8px}
+.metric{font-size:36px;font-weight:900}
+.badge{display:inline-block;padding:6px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.bv{background:#154634;color:#a6f0cc}.bo{background:#574517;color:#ffe494}.br{background:#592129;color:#ffb1b1}.by{background:#173b63;color:#b9d8ff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:1100px){.hero{grid-template-columns:1fr}.stats{grid-template-columns:repeat(4,1fr)}.filters{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.stats,.filters,.cards,.grid2{grid-template-columns:1fr}.title{font-size:32px}}
+</style>
+</head>
+<body><div class="wrap">
+<div class="hero">
+  <div class="card">
+    <div class="title">SNIPER V6.2 PESADO</div>
+    <div class="small">Versão pesada: <b>anti-time fraco</b>, remove jogo que já bateu BTTS, prioriza <b>ligas escondidas</b> e fica mais rápida.</div>
+    <div class="small" style="margin-top:8px">Só libera radar quando a <b>casa é melhor e está perdendo</b>. Se o jogo já virou ambos marcam, ele some para abrir espaço.</div>
+  </div>
+  <div class="card">
+    <div id="mode"><b>Inicializando...</b></div>
+    <button id="refresh" class="green" style="width:100%;margin-top:10px">Atualizar agora</button>
+    <button id="sound" class="yellow" style="width:100%;margin-top:10px">Alerta sonoro: ALTO</button>
+    <div id="last" class="small" style="margin-top:12px">Aguardando primeira leitura...</div>
+    <div id="notice" class="small" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="card"><div class="small">Jogos filtrados</div><div id="mTotal" class="metric">0</div></div>
+  <div class="card"><div class="small">Elite</div><div id="mElite" class="metric">0</div></div>
+  <div class="card"><div class="small">Boa</div><div id="mBoa" class="metric">0</div></div>
+  <div class="card"><div class="small">Observar</div><div id="mObs" class="metric">0</div></div>
+  <div class="card"><div class="small">Bloqueado</div><div id="mBlock" class="metric">0</div></div>
+  <div class="card"><div class="small">Casa melhor perdendo</div><div id="mHome" class="metric">0</div></div>
+  <div class="card"><div class="small">Stats reais</div><div id="mReal" class="metric">0</div></div>
+  <div class="card"><div class="small">Ligas escondidas</div><div id="mMinor" class="metric">0</div></div>
+</div>
+
+<div class="card filters">
+  <input id="search" placeholder="Buscar por liga ou time">
+  <select id="grade">
+    <option value="all">Todos os níveis</option>
+    <option>ELITE</option><option>BOA</option><option>OBSERVAR</option><option>BLOQUEADO</option>
+  </select>
+  <select id="minutes">
+    <option value="all">Todos os minutos</option>
+    <option value="25-35">25-35</option>
+    <option value="36-50">36-50</option>
+    <option value="51-60">51-60</option>
+    <option value="61-70">61-70</option>
+    <option value="71-80">71-80</option>
+  </select>
+  <select id="sort">
+    <option value="priority">Melhores primeiro</option>
+    <option value="minute">Minuto desc</option>
+    <option value="league">Liga A-Z</option>
+    <option value="minor">Ligas escondidas primeiro</option>
+  </select>
+  <select id="onlyMinor">
+    <option value="all">Todas as ligas</option>
+    <option value="minor">Só ligas escondidas</option>
+  </select>
+  <button id="clear">Limpar</button>
+</div>
+
+<div id="cards" class="cards"></div>
+
+<script>
+const CFG={refresh:5000,sound:'s62sound'};
+let games=[], sound=localStorage.getItem(CFG.sound)!=='off';
+const $=id=>document.getElementById(id), n=v=>Number(v)||0, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const PRIORITY_LEAGUES = [
+  'australia','a-league','belgium','belgica','netherlands','holanda','eredivisie',
+  'germany 3','3. liga','league one','league two','scotland','scottish','sweden',
+  'norway','japan','korea','switzerland','austria','denmark','finland','iceland',
+  'czech','romania','serbia','slovakia','slovenia','croatia','hungary','poland',
+  'argentina reserve','u21','u23','regional','segunda rfef','tercera','australia victoria'
+];
+
+function minuteOK(min,r){if(r==='all')return true;const[a,b]=r.split('-').map(Number);return min>=a&&min<=b}
+function badgeClass(s){return s==='ELITE'?'bv':s==='BOA'?'by':s==='OBSERVAR'?'bo':'br'}
+function isMinorLeague(league){
+  const s=String(league||'').toLowerCase();
+  return PRIORITY_LEAGUES.some(x=>s.includes(x));
+}
+function beep(type='green'){
+  if(!sound) return;
+  try{
+    const Ctx=window.AudioContext||window.webkitAudioContext;
+    const c=new Ctx(), m=c.createGain(); m.gain.value=1.45; m.connect(c.destination);
+    const play=(f,s,d,v,w='square')=>{const o=c.createOscillator(),g=c.createGain();o.type=w;o.frequency.value=f;o.connect(g);g.connect(m);g.gain.value=.001;o.start(c.currentTime+s);g.gain.exponentialRampToValueAtTime(v,c.currentTime+s+.01);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+s+d);o.stop(c.currentTime+s+d+.02);};
+    if(type==='green'){play(1180,0,.30,.28);play(1480,.14,.30,.26);play(1780,.28,.30,.24);play(2100,.44,.34,.22);}
+    else {play(900,0,.22,.18);play(1120,.16,.22,.17);play(1340,.32,.22,.16);}
+  }catch(e){}
+}
+
+function analyze(g){
+  const homeLosing = n(g.scoreHome) < n(g.scoreAway);
+  const homeBetter = n(g.homeRank) < n(g.awayRank) || n(g.homePower) > n(g.awayPower);
+  const statsReal = !!g.statsReal;
+  const totalShots = n(g.shotsHome)+n(g.shotsAway);
+  const totalOn = n(g.onTargetHome)+n(g.onTargetAway);
+  const totalCorners = n(g.cornersHome)+n(g.cornersAway);
+  const totalXg = n(g.xgHome)+n(g.xgAway);
+  const minorLeague = isMinorLeague(g.league);
+
+  let probGol=0, btts=0, rank=0, blocked=false, reasons=[];
+
+  // remove jogo que já bateu BTTS
+  if(n(g.scoreHome) > 0 && n(g.scoreAway) > 0){
+    return {...g, hiddenResolved:true, signal:'RESOLVIDO', rank:0, probGol:0, btts:0, homeLosing, homeBetter, statsReal, realPressure:false, confidence:'-', oddHidden:false, reasons:['BTTS já bateu, removido da tela'], minorLeague};
+  }
+
+  if(!homeLosing){ blocked=true; reasons.push('mandante não está perdendo'); }
+  if(!homeBetter){ blocked=true; reasons.push('mandante não é melhor'); }
+
+  // anti-time fraco
+  if(n(g.homePower) < 65){ blocked=true; reasons.push('mandante fraco'); }
+  if(n(g.homeRank) > 12){ blocked=true; reasons.push('mandante fora do corte'); }
+
+  const realPressure = statsReal && n(g.attacksHome)>=95 && n(g.onTargetHome)>=4 && (n(g.onTargetAway)>=2 || totalXg>=1.8);
+
+  if(!statsReal){
+    blocked=true;
+    reasons.push('estatísticas reais indisponíveis');
+  } else {
+    if(realPressure){ probGol+=36; reasons.push('pressão real'); } else { probGol+=4; reasons.push('pressão fraca'); }
+    if(totalShots>=22){ probGol+=14; reasons.push('jogo aberto'); }
+    if(n(g.onTargetHome)>=4 && n(g.onTargetAway)>=2){ probGol+=18; btts+=18; reasons.push('dois lados vivos'); }
+    if(totalXg>=1.8){ probGol+=18; reasons.push('xG forte'); }
+    if(totalCorners>=8){ probGol+=8; reasons.push('escanteios altos'); }
+    if(n(g.bigChancesHome)+n(g.bigChancesAway)>=3){ probGol+=10; reasons.push('chances claras'); }
+
+    if(n(g.onTargetHome)>=4) btts+=18;
+    if(n(g.onTargetAway)>=2) btts+=18;
+    if(n(g.xgHome)>=0.9) btts+=14;
+    if(n(g.xgAway)>=0.6) btts+=14;
+
+    if(n(g.minute)>=30 && n(g.minute)<=70){ rank+=12; reasons.push('janela boa'); }
+    if(n(g.homePower)>n(g.awayPower)) rank+=10;
+    if(n(g.homeRank)<n(g.awayRank)) rank+=8;
+    if(n(g.possessionHome)>=55) rank+=6;
+
+    if(minorLeague){ rank+=10; btts+=6; reasons.push('liga escondida forte'); }
+
+    if(g.historyKnown){
+      if(n(g.homeScored5)>=3) rank+=7;
+      if(n(g.awayScored5)>=2) rank+=5;
+      if(n(g.homeBtts5)>=2) btts+=8;
+      if(n(g.awayBtts5)>=2) btts+=8;
+    } else {
+      reasons.push('histórico indisponível');
+    }
+
+    if(!realPressure){ blocked=true; reasons.push('sem pressão real'); }
+    if(totalOn<6){ blocked=true; reasons.push('pouca finalização no alvo'); }
+  }
+
+  probGol=clamp(Math.round(probGol),0,100);
+  btts=clamp(Math.round(btts),0,100);
+  rank=clamp(Math.round(rank + probGol*0.35 + btts*0.35),0,100);
+
+  let signal='OBSERVAR';
+  if(blocked) signal='BLOQUEADO';
+  else if(rank>=88 && probGol>=82 && btts>=78) signal='ELITE';
+  else if(rank>=80 && probGol>=74 && btts>=70) signal='BOA';
+  else signal='OBSERVAR';
+
+  const confidence = statsReal ? (realPressure ? (g.historyKnown ? 'ALTA' : 'MÉDIA') : 'BAIXA') : 'BAIXA';
+  const oddHidden = !blocked && n(g.oddBtts)>=1.95 && n(g.oddBtts)<=2.40;
+
+  return {...g, hiddenResolved:false, homeLosing, homeBetter, statsReal, realPressure, probGol, btts, rank, signal, confidence, oddHidden, reasons, minorLeague};
+}
+
+function ok(g){
+  if(g.hiddenResolved) return false;
+  const q=$('search').value.trim().toLowerCase();
+  if(q && !(g.league+' '+g.home+' '+g.away).toLowerCase().includes(q)) return false;
+  if(!minuteOK(n(g.minute), $('minutes').value)) return false;
+  if($('grade').value!=='all' && g.signal!==$('grade').value) return false;
+  if($('onlyMinor').value==='minor' && !g.minorLeague) return false;
+  return true;
+}
+
+function draw(){
+  let list = games.map(analyze).filter(ok);
+  list.sort((a,b)=>{
+    if($('sort').value==='league') return a.league.localeCompare(b.league);
+    if($('sort').value==='minute') return b.minute-a.minute;
+    if($('sort').value==='minor') return (b.minorLeague===true)-(a.minorLeague===true) || (b.rank-a.rank);
+    return b.rank-a.rank;
+  });
+
+  $('mTotal').textContent=list.length;
+  $('mElite').textContent=list.filter(g=>g.signal==='ELITE').length;
+  $('mBoa').textContent=list.filter(g=>g.signal==='BOA').length;
+  $('mObs').textContent=list.filter(g=>g.signal==='OBSERVAR').length;
+  $('mBlock').textContent=list.filter(g=>g.signal==='BLOQUEADO').length;
+  $('mHome').textContent=list.filter(g=>g.homeLosing&&g.homeBetter).length;
+  $('mReal').textContent=list.filter(g=>g.statsReal).length;
+  $('mMinor').textContent=list.filter(g=>g.minorLeague).length;
+
+  if(list.some(g=>g.signal==='ELITE')) beep('green');
+  else if(list.some(g=>g.signal==='BOA')) beep('pre');
+
+  $('cards').innerHTML=list.length?list.map(g=>`
+    <div class="card">
+      <div style="display:flex;justify-content:space-between"><b>${g.league}</b><span class="pill">${g.minute}'</span></div>
+      <div style="font-size:22px;font-weight:900;margin:8px 0">${g.home} x ${g.away}</div>
+      <div>
+        ${['Placar '+g.scoreHome+'-'+g.scoreAway,'Chutes '+n(g.shotsHome)+'-'+n(g.shotsAway),'No gol '+n(g.onTargetHome)+'-'+n(g.onTargetAway),'Escanteios '+n(g.cornersHome)+'-'+n(g.cornersAway),'Ataques '+n(g.attacksHome)+'-'+n(g.attacksAway),'Prob. gol '+g.probGol+'/100','BTTS '+g.btts+'/100','Ranking '+g.rank+'/100'].map(x=>`<span class="pill">${x}</span>`).join('')}
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        <div class="card" style="margin:0">
+          <div class="small">Entrada confirmada</div>
+          <div style="font-size:24px;font-weight:900">${g.rank}/100</div>
+          <div><span class="badge ${badgeClass(g.signal)}">${g.signal}</span> <span class="pill">BTTS</span>${g.oddHidden?'<span class="pill by">ODD ESCONDIDA</span>':''}${g.minorLeague?'<span class="pill by">LIGA ESCONDIDA</span>':''}</div>
+          <div class="small" style="margin-top:8px">Odd alvo ${Number(g.oddBtts||0).toFixed(2)}</div>
+        </div>
+        <div class="card" style="margin:0">
+          <div class="small">Leitura do cenário</div>
+          <div style="font-size:24px;font-weight:900">${g.realPressure?'REAL':'FAKE'}</div>
+          <div><span class="pill">Confiança ${g.confidence}</span><span class="pill">Casa melhor perdendo: ${g.homeLosing&&g.homeBetter?'SIM':'NÃO'}</span></div>
+          <div class="small" style="margin-top:8px">${g.statsReal ? (g.historyKnown ? `Hist casa marcou ${g.homeScored5}/5, BTTS ${g.homeBtts5}/5. Hist fora marcou ${g.awayScored5}/5, BTTS ${g.awayBtts5}/5.` : 'Histórico indisponível.') : 'Fallback ESPN: sem estatística real suficiente para liberar verde.'}</div>
+        </div>
+      </div>
+      <div class="small" style="margin-top:8px">${g.reasons.join(' • ')}</div>
+    </div>`).join(''):'<div class="card">Nenhuma entrada passou no filtro atual.</div>';
+}
+
+async function loadLive(){
+  $('cards').innerHTML='<div class="card">Buscando jogos...</div>';
+  try{
+    const r = await fetch('/api/live',{cache:'no-store'});
+    const d = await r.json();
+    games = Array.isArray(d.games)?d.games:[];
+    $('last').textContent='Última atualização: '+new Date().toLocaleString('pt-BR');
+    $('mode').innerHTML='<b>Modo ativo: '+(d.source||'live')+'</b>';
+    $('notice').textContent=d.notice||'';
+    draw();
+  }catch(e){
+    $('cards').innerHTML='<div class="card">Erro ao buscar jogos.</div>';
+  }
+}
+$('refresh').onclick=loadLive;
+$('sound').onclick=()=>{sound=!sound; localStorage.setItem(CFG.sound,sound?'on':'off'); $('sound').textContent=sound?'Alerta sonoro: ALTO':'Alerta sonoro: desligado';}
+$('clear').onclick=()=>{$('search').value='';$('grade').value='all';$('minutes').value='all';$('sort').value='priority';$('onlyMinor').value='all';draw();}
+['search','grade','minutes','sort','onlyMinor'].forEach(id=>$(id).oninput=draw);
+setInterval(loadLive, CFG.refresh);
+loadLive();
+</script>
+</div></body></html>
